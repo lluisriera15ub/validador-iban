@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Validador IBAN</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #f7f8fa;
+    --border: #e2e4ea;
+    --accent: #0a8f63;
+    --accent2: #d6336c;
+    --accent3: #b08900;
+    --text: #1c1c24;
+    --muted: #6b6b80;
+    --ok: #0a8f63;
+    --error: #d6336c;
+    --warn: #b08900;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 16px 32px;
+    position: relative;
+    overflow-x: hidden;
+  }
+  .container { width:100%; max-width:980px; position:relative; z-index:1; }
+
+  /* DROP ZONE */
+  .drop-zone {
+    border:2px dashed var(--border);background:var(--surface);border-radius:4px;
+    padding:56px 40px;text-align:center;cursor:pointer;
+    transition:border-color .2s,background .2s;position:relative;margin-bottom:32px;
+  }
+  .drop-zone:hover,.drop-zone.dragover { border-color:var(--accent);background:rgba(0,229,160,.04); }
+  .drop-zone input[type=file] { position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%; }
+  .drop-icon { font-size:40px;margin-bottom:16px;display:block; }
+  .drop-label { font-size:18px;font-weight:600;margin-bottom:6px; }
+  .drop-hint { font-size:13px;color:var(--muted);font-family:'Space Mono',monospace; }
+  .file-name {
+    margin-top:14px;font-family:'Space Mono',monospace;font-size:13px;color:var(--accent);
+    background:rgba(0,229,160,.08);padding:6px 14px;display:inline-block;border-radius:2px;
+  }
+
+  /* FORMAT BADGE */
+  .fmt-badge {
+    display:inline-flex;align-items:center;gap:6px;font-family:'Space Mono',monospace;
+    font-size:11px;letter-spacing:1px;text-transform:uppercase;padding:3px 10px;
+    border-radius:2px;margin-left:8px;vertical-align:middle;
+  }
+  .fmt-excel { background:rgba(0,180,80,.15);color:#00c860;border:1px solid rgba(0,200,80,.2); }
+  .fmt-csv   { background:rgba(90,130,255,.15);color:#7a9fff;border:1px solid rgba(90,130,255,.2); }
+
+  /* SHEET SELECTOR */
+  .sheet-row {
+    display:none;gap:12px;align-items:center;flex-wrap:wrap;
+    margin-bottom:20px;background:var(--surface);border:1px solid var(--border);
+    padding:14px 20px;border-radius:2px;
+  }
+  .sheet-row label { font-family:'Space Mono',monospace;font-size:12px;color:var(--muted);letter-spacing:1px; }
+  .sheet-row select {
+    background:var(--bg);border:1px solid var(--border);color:var(--text);
+    font-family:'Space Mono',monospace;font-size:13px;padding:7px 12px;
+    outline:none;border-radius:2px;cursor:pointer;
+  }
+  .sheet-row select:focus { border-color:var(--accent); }
+  .sheet-info { font-family:'Space Mono',monospace;font-size:11px;color:var(--muted); }
+
+  /* OPTIONS */
+  .options-row {
+    display:flex;gap:16px;flex-wrap:wrap;margin-bottom:32px;align-items:center;
+  }
+  .options-row label { font-size:13px;color:var(--muted);font-family:'Space Mono',monospace;letter-spacing:1px; }
+  .options-row input[type=text] {
+    background:var(--surface);border:1px solid var(--border);color:var(--text);
+    font-family:'Space Mono',monospace;font-size:13px;padding:8px 14px;
+    outline:none;transition:border-color .2s;border-radius:2px;min-width:200px;
+  }
+  .options-row input[type=text]:focus { border-color:var(--accent); }
+  .csv-only { display:flex; }
+
+  .btn {
+    font-family:'Syne',sans-serif;font-weight:700;font-size:15px;letter-spacing:1px;
+    padding:12px 32px;border:none;cursor:pointer;transition:transform .15s,box-shadow .15s;
+    text-transform:uppercase;border-radius:2px;
+  }
+  .btn:active { transform:scale(.97); }
+  .btn-primary { background:var(--accent);color:#0a0a0f; }
+  .btn-primary:hover { box-shadow:0 0 20px rgba(0,229,160,.35); }
+  .btn-secondary {
+    background:transparent;color:var(--accent);border:1px solid var(--accent);
+    font-size:13px;padding:8px 20px;
+  }
+  .btn-secondary:hover { background:rgba(0,229,160,.06); }
+  .btn:disabled { opacity:.4;cursor:not-allowed; }
+
+  /* STATS */
+  .stats-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px;margin-bottom:32px; }
+  .stat-card { background:var(--surface);border:1px solid var(--border);padding:20px 24px;border-radius:2px;position:relative;overflow:hidden; }
+  .stat-card::before { content:'';position:absolute;top:0;left:0;right:0;height:2px; }
+  .stat-card.total::before { background:var(--muted); }
+  .stat-card.valid::before { background:var(--ok); }
+  .stat-card.invalid::before { background:var(--error); }
+  .stat-card.empty::before { background:var(--warn); }
+  .stat-value { font-family:'Space Mono',monospace;font-size:2.2rem;font-weight:700;line-height:1;margin-bottom:6px; }
+  .stat-card.valid .stat-value { color:var(--ok); }
+  .stat-card.invalid .stat-value { color:var(--error); }
+  .stat-card.empty .stat-value { color:var(--warn); }
+  .stat-label { font-size:12px;text-transform:uppercase;letter-spacing:2px;color:var(--muted); }
+
+  /* CONTROLS */
+  .controls-bar { display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:center; }
+  .search-input {
+    flex:1;min-width:200px;background:var(--surface);border:1px solid var(--border);
+    color:var(--text);font-family:'Space Mono',monospace;font-size:13px;
+    padding:9px 16px;outline:none;border-radius:2px;transition:border-color .2s;
+  }
+  .search-input:focus { border-color:var(--accent); }
+  .filter-btns { display:flex;gap:8px; }
+  .filter-btn {
+    font-family:'Space Mono',monospace;font-size:11px;letter-spacing:1px;
+    padding:6px 14px;border:1px solid var(--border);background:transparent;
+    color:var(--muted);cursor:pointer;border-radius:2px;text-transform:uppercase;transition:all .15s;
+  }
+  .filter-btn.active { color:var(--bg); }
+  .filter-btn.all.active  { background:var(--text);border-color:var(--text); }
+  .filter-btn.valid.active   { background:var(--ok);border-color:var(--ok); }
+  .filter-btn.invalid.active { background:var(--error);border-color:var(--error); }
+  .filter-btn.empty.active   { background:var(--warn);border-color:var(--warn); }
+  .filter-btn:hover:not(.active) { border-color:var(--text);color:var(--text); }
+
+  /* TABLE */
+  .table-wrap { overflow-x:auto;border:1px solid var(--border);border-radius:2px;background:var(--surface); }
+  table { width:100%;border-collapse:collapse;font-size:13px; }
+  thead th {
+    background:rgba(255,255,255,.03);padding:12px 16px;text-align:left;
+    font-family:'Space Mono',monospace;font-size:10px;letter-spacing:2px;
+    text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--border);white-space:nowrap;
+  }
+  tbody tr { border-bottom:1px solid rgba(255,255,255,.04);transition:background .1s; }
+  tbody tr:last-child { border-bottom:none; }
+  tbody tr:hover { background:rgba(255,255,255,.02); }
+  tbody td {
+    padding:11px 16px;font-family:'Space Mono',monospace;font-size:12px;
+    max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);
+  }
+  .iban-cell { color:var(--text) !important;font-weight:700;letter-spacing:.5px; }
+  .badge {
+    display:inline-flex;align-items:center;gap:5px;font-family:'Space Mono',monospace;
+    font-size:10px;letter-spacing:1px;text-transform:uppercase;padding:3px 10px;border-radius:2px;font-weight:700;
+  }
+  .badge.ok   { background:rgba(0,229,160,.12);color:var(--ok); }
+  .badge.err  { background:rgba(255,62,108,.12);color:var(--error); }
+  .badge.warn { background:rgba(245,197,66,.12);color:var(--warn); }
+  .row-num { color:rgba(255,255,255,.2) !important;font-size:11px;user-select:none; }
+  .error-msg { font-size:10px !important;color:var(--error) !important;max-width:200px;white-space:normal;line-height:1.4; }
+
+  .export-row { display:flex;gap:12px;margin-top:24px;flex-wrap:wrap; }
+  .progress-bar { height:2px;background:var(--border);margin-bottom:32px;border-radius:1px;overflow:hidden;display:none; }
+  .progress-fill { height:100%;background:var(--accent);width:0%;transition:width .3s; }
+  #results-section { display:none; }
+  .row-count { font-family:'Space Mono',monospace;font-size:11px;color:var(--muted);margin-bottom:10px; }
+  ::-webkit-scrollbar { width:6px;height:6px; }
+  ::-webkit-scrollbar-track { background:var(--bg); }
+  ::-webkit-scrollbar-thumb { background:var(--border);border-radius:3px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <!-- UPLOAD -->
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInput" accept=".csv,.txt,.xlsx,.xls,.ods">
+    <span class="drop-icon">📂</span>
+    <div class="drop-label">Arrossega l'arxiu aquí</div>
+    <div class="drop-hint">.xlsx · .xls · .csv · .ods</div>
+    <div class="file-name" id="fileName" style="display:none"></div>
+  </div>
+
+  <!-- SHEET SELECTOR (Excel only) -->
+  <div class="sheet-row" id="sheetRow">
+    <label>FULL:</label>
+    <select id="sheetSelect"></select>
+    <span class="sheet-info" id="sheetInfo"></span>
+  </div>
+
+  <!-- OPTIONS -->
+  <div class="options-row">
+    <label>COLUMNA IBAN:</label>
+    <input type="text" id="columnName" value="IBAN complet" placeholder="Nom de la columna">
+    <span class="csv-only" id="csvSepWrap">
+      <label style="margin-left:8px">SEPARADOR:</label>
+      <input type="text" id="separator" value="," placeholder=", ; tab" style="min-width:80px;max-width:100px;margin-left:8px">
+    </span>
+    <button class="btn btn-primary" id="validateBtn" disabled>Validar →</button>
+  </div>
+
+  <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
+
+  <!-- RESULTS -->
+  <div id="results-section">
+    <div class="stats-grid">
+      <div class="stat-card total"><div class="stat-value" id="statTotal">0</div><div class="stat-label">Total files</div></div>
+      <div class="stat-card valid"><div class="stat-value" id="statValid">0</div><div class="stat-label">Vàlids</div></div>
+      <div class="stat-card invalid"><div class="stat-value" id="statInvalid">0</div><div class="stat-label">Invàlids</div></div>
+      <div class="stat-card empty"><div class="stat-value" id="statEmpty">0</div><div class="stat-label">Buits</div></div>
+    </div>
+
+    <div class="controls-bar">
+      <input type="text" class="search-input" id="searchInput" placeholder="Cerca IBAN, fila, error...">
+      <div class="filter-btns">
+        <button class="filter-btn all active" onclick="setFilter('all',this)">Tots</button>
+        <button class="filter-btn valid" onclick="setFilter('valid',this)">Vàlids</button>
+        <button class="filter-btn invalid" onclick="setFilter('invalid',this)">Invàlids</button>
+        <button class="filter-btn empty" onclick="setFilter('empty',this)">Buits</button>
+      </div>
+    </div>
+
+    <div class="row-count" id="rowCount"></div>
+
+    <div class="table-wrap">
+      <table>
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="export-row">
+      <button class="btn btn-secondary" onclick="exportCSV('all')">⬇ Exporta-ho tot</button>
+      <button class="btn btn-secondary" onclick="exportCSV('invalid')">⬇ Només invàlids</button>
+      <button class="btn btn-secondary" onclick="exportCSV('valid')">⬇ Només vàlids</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────
+let allRows = [], headers = [], ibanCol = '';
+let currentFilter = 'all', currentSearch = '';
+let workbook = null, fileType = ''; // 'excel' | 'csv'
+let rawCSVText = '';
+
+// ── File Handling ────────────────────────────────────────────
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('dragover'); const f=e.dataTransfer.files[0]; if(f) loadFile(f); });
+fileInput.addEventListener('change', () => { if(fileInput.files[0]) loadFile(fileInput.files[0]); });
+
+function isExcel(name) { return /\.(xlsx|xls|ods)$/i.test(name); }
+
+function loadFile(file) {
+  const nameEl = document.getElementById('fileName');
+  const ext = file.name.split('.').pop().toLowerCase();
+  const fmtLabel = isExcel(file.name)
+    ? `<span class="fmt-badge fmt-excel">📊 Excel</span>`
+    : `<span class="fmt-badge fmt-csv">📄 CSV</span>`;
+  nameEl.innerHTML = '📄 ' + file.name + fmtLabel;
+  nameEl.style.display = 'inline-block';
+
+  // Reset
+  document.getElementById('results-section').style.display = 'none';
+  allRows = []; headers = []; workbook = null; rawCSVText = '';
+
+  const reader = new FileReader();
+
+  if (isExcel(file.name)) {
+    fileType = 'excel';
+    document.getElementById('csvSepWrap').style.display = 'none';
+    reader.onload = e => {
+      workbook = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+      populateSheetSelector(workbook.SheetNames);
+    };
+    reader.readAsArrayBuffer(file);
+  } else {
+    fileType = 'csv';
+    document.getElementById('csvSepWrap').style.display = 'flex';
+    document.getElementById('sheetRow').style.display = 'none';
+    reader.onload = e => {
+      rawCSVText = e.target.result;
+      document.getElementById('validateBtn').disabled = false;
+      document.getElementById('validateBtn').onclick = () => processCSV(rawCSVText);
+    };
+    reader.readAsText(file, 'UTF-8');
+  }
+}
+
+// ── Sheet Selector ───────────────────────────────────────────
+function populateSheetSelector(names) {
+  const sel = document.getElementById('sheetSelect');
+  const row = document.getElementById('sheetRow');
+  sel.innerHTML = names.map((n,i) => `<option value="${i}">${n}</option>`).join('');
+  document.getElementById('sheetInfo').textContent = `${names.length} full${names.length>1?'s':''} detectat${names.length>1?'s':''}`;
+  row.style.display = 'flex';
+  document.getElementById('validateBtn').disabled = false;
+  document.getElementById('validateBtn').onclick = () => processExcelSheet();
+}
+
+// ── Excel Processing ─────────────────────────────────────────
+function processExcelSheet() {
+  const idx = parseInt(document.getElementById('sheetSelect').value);
+  const sheetName = workbook.SheetNames[idx];
+  const ws = workbook.Sheets[sheetName];
+
+  // Convert to array of objects (header row = keys)
+  const data = XLSX.utils.sheet_to_json(ws, { defval: '' });
+  if (!data.length) { alert('El full està buit.'); return; }
+
+  headers = Object.keys(data[0]);
+  const colTarget = document.getElementById('columnName').value.trim().toLowerCase();
+  const ibanKey = headers.find(h =>
+    h.trim().toLowerCase() === colTarget ||
+    h.trim().toLowerCase().replace(/\s+/g,'') === colTarget.replace(/\s+/g,'')
+  );
+
+  if (!ibanKey) {
+    alert(`No s'ha trobat la columna "${document.getElementById('columnName').value}".\nColumnes disponibles:\n${headers.join(', ')}`);
+    return;
+  }
+  ibanCol = ibanKey;
+
+  showProgress();
+  allRows = data.map((row, i) => {
+    const raw = String(row[ibanKey] || '').trim();
+    const { status, reason } = validateIBAN(raw);
+    const out = { rowNum: i + 2, iban: raw, status, reason };
+    headers.forEach(h => { if (h !== ibanKey) out[h] = String(row[h] || ''); });
+    return out;
+  });
+  hideProgress(() => renderResults());
+}
+
+// ── CSV Processing ───────────────────────────────────────────
+function detectSeparator(line) {
+  const userSep = document.getElementById('separator').value;
+  if (userSep === 'tab' || userSep === '\\t') return '\t';
+  if (userSep.length === 1) return userSep;
+  const counts = { ',':0, ';':0, '\t':0, '|':0 };
+  for (const c of line) if (c in counts) counts[c]++;
+  return Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0];
+}
+
+function parseCSVLine(line, sep) {
+  const result = []; let cur = '', inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') { if (inQ && line[i+1]==='"') { cur+='"'; i++; } else inQ=!inQ; }
+    else if (c === sep && !inQ) { result.push(cur.trim()); cur=''; }
+    else cur += c;
+  }
+  result.push(cur.trim()); return result;
+}
+
+function processCSV(text) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) { alert('L\'arxiu està buit o només té capçalera.'); return; }
+  const sep = detectSeparator(lines[0]);
+  headers = parseCSVLine(lines[0], sep);
+
+  const colTarget = document.getElementById('columnName').value.trim().toLowerCase();
+  const ibanIdx = headers.findIndex(h =>
+    h.toLowerCase() === colTarget ||
+    h.toLowerCase().replace(/\s+/g,'') === colTarget.replace(/\s+/g,'')
+  );
+  if (ibanIdx === -1) {
+    alert(`No s'ha trobat la columna "${document.getElementById('columnName').value}".\nColumnes disponibles:\n${headers.join(', ')}`);
+    return;
+  }
+  ibanCol = headers[ibanIdx];
+
+  showProgress();
+  const dataLines = lines.slice(1);
+  allRows = dataLines.map((line, i) => {
+    document.getElementById('progressFill').style.width = Math.round((i/dataLines.length)*100)+'%';
+    const cols = parseCSVLine(line, sep);
+    const raw = (cols[ibanIdx]||'').trim();
+    const { status, reason } = validateIBAN(raw);
+    const row = { rowNum: i+2, iban: raw, status, reason };
+    headers.forEach((h,idx) => { if (idx !== ibanIdx) row[h] = cols[idx]||''; });
+    return row;
+  });
+  hideProgress(() => renderResults());
+}
+
+// ── Progress helpers ─────────────────────────────────────────
+function showProgress() {
+  document.getElementById('progressBar').style.display = 'block';
+  document.getElementById('progressFill').style.width = '0%';
+}
+function hideProgress(cb) {
+  document.getElementById('progressFill').style.width = '100%';
+  setTimeout(() => { document.getElementById('progressBar').style.display='none'; cb(); }, 300);
+}
+
+// ── IBAN Validation ──────────────────────────────────────────
+function validateIBAN(raw) {
+  if (!raw || raw === '' || raw === '-' || raw === 'N/A' || raw === 'n/a')
+    return { status:'empty', reason:'Sense valor' };
+
+  const iban = raw.replace(/[\s\-\.]/g,'').toUpperCase();
+  if (iban.length < 5) return { status:'invalid', reason:'Massa curt' };
+
+  const cc = iban.slice(0,2), cd = iban.slice(2,4);
+  if (!/^[A-Z]{2}$/.test(cc)) return { status:'invalid', reason:'Codi de país no vàlid' };
+  if (!/^\d{2}$/.test(cd))   return { status:'invalid', reason:'Dígits de control no vàlids' };
+
+  const lengths = {
+    AD:24,AE:23,AL:28,AT:20,AZ:28,BA:20,BE:16,BG:22,BH:22,BR:29,BY:28,CH:21,
+    CR:22,CY:28,CZ:24,DE:22,DJ:27,DK:18,DO:28,EE:20,EG:29,ES:24,FI:18,FO:18,
+    FR:27,GB:22,GE:22,GI:23,GL:18,GR:27,GT:28,HR:21,HU:28,IE:22,IL:23,IQ:23,
+    IS:26,IT:27,JO:30,KW:30,KZ:20,LB:28,LC:32,LI:21,LT:20,LU:20,LV:21,LY:25,
+    MA:28,MC:27,MD:24,ME:22,MK:19,MN:20,MR:27,MT:31,MU:30,NI:32,NL:18,NO:15,
+    OM:23,PK:24,PL:28,PS:29,PT:25,QA:29,RO:24,RS:22,SA:24,SC:31,SD:18,SE:24,
+    SI:19,SK:24,SM:27,SO:23,ST:25,SV:28,TL:23,TN:24,TR:26,UA:29,VA:22,VG:24,XK:20,
+  };
+  const exp = lengths[cc];
+  if (exp && iban.length !== exp)
+    return { status:'invalid', reason:`Longitud incorrecta: ${iban.length} (s'esperaven ${exp} per a ${cc})` };
+  if (!exp && (iban.length < 15 || iban.length > 34))
+    return { status:'invalid', reason:`País ${cc}: longitud fora de rang` };
+  if (!/^[A-Z0-9]+$/.test(iban.slice(4)))
+    return { status:'invalid', reason:'Caràcters no permesos' };
+
+  // MOD-97
+  const rearranged = iban.slice(4) + iban.slice(0,4);
+  const numeric = rearranged.split('').map(c => {
+    const code = c.charCodeAt(0); return code>=65 ? (code-55).toString() : c;
+  }).join('');
+  let rem = 0n;
+  for (let i=0;i<numeric.length;i+=7) {
+    rem = BigInt(rem.toString() + numeric.slice(i,i+7)) % 97n;
+  }
+  if (rem !== 1n) return { status:'invalid', reason:`Dígit de control incorrecte (MOD-97=${rem})` };
+  return { status:'valid', reason:'IBAN vàlid' };
+}
+
+// ── Render ───────────────────────────────────────────────────
+function renderResults() {
+  document.getElementById('statTotal').textContent   = allRows.length;
+  document.getElementById('statValid').textContent   = allRows.filter(r=>r.status==='valid').length;
+  document.getElementById('statInvalid').textContent = allRows.filter(r=>r.status==='invalid').length;
+  document.getElementById('statEmpty').textContent   = allRows.filter(r=>r.status==='empty').length;
+  document.getElementById('results-section').style.display = 'block';
+  buildTable();
+}
+
+function buildTable() {
+  const otherCols = headers.filter(h=>h!==ibanCol).slice(0,4);
+  document.getElementById('tableHead').innerHTML = `<tr>
+    <th>#</th><th>${ibanCol}</th><th>Estat</th><th>Detall</th>
+    ${otherCols.map(h=>`<th>${h}</th>`).join('')}
+  </tr>`;
+  filterAndRender(otherCols);
+  document.getElementById('searchInput').oninput = () => {
+    currentSearch = document.getElementById('searchInput').value.toLowerCase();
+    filterAndRender(otherCols);
+  };
+}
+
+function filterAndRender(otherCols) {
+  let rows = allRows;
+  if (currentFilter !== 'all') rows = rows.filter(r=>r.status===currentFilter);
+  if (currentSearch) rows = rows.filter(r =>
+    r.iban.toLowerCase().includes(currentSearch) ||
+    String(r.rowNum).includes(currentSearch) ||
+    r.reason.toLowerCase().includes(currentSearch) ||
+    otherCols.some(c=>(r[c]||'').toLowerCase().includes(currentSearch))
+  );
+  document.getElementById('rowCount').textContent = `Es mostren ${rows.length} de ${allRows.length} files`;
+  const tbody = document.getElementById('tableBody');
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="100" style="text-align:center;padding:40px;color:var(--muted);font-family:'Space Mono',monospace;font-size:12px;">Sense resultats</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(r => {
+    const badge = r.status==='valid'
+      ? `<span class="badge ok">✓ Vàlid</span>`
+      : r.status==='invalid'
+      ? `<span class="badge err">✗ Invàlid</span>`
+      : `<span class="badge warn">— Buit</span>`;
+    const ibanDisplay = r.iban ? r.iban.replace(/(.{4})/g,'$1 ').trim() : '<em style="color:var(--muted)">—</em>';
+    return `<tr>
+      <td class="row-num">${r.rowNum}</td>
+      <td class="iban-cell">${ibanDisplay}</td>
+      <td>${badge}</td>
+      <td class="${r.status==='invalid'?'error-msg':''}">${r.reason}</td>
+      ${otherCols.map(c=>`<td title="${r[c]||''}">${(r[c]||'').substring(0,30)}${(r[c]||'').length>30?'…':''}</td>`).join('')}
+    </tr>`;
+  }).join('');
+}
+
+function setFilter(f, btn) {
+  currentFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  filterAndRender(headers.filter(h=>h!==ibanCol).slice(0,4));
+}
+
+// ── Export ───────────────────────────────────────────────────
+function exportCSV(type) {
+  let rows = allRows;
+  if (type==='valid')   rows = rows.filter(r=>r.status==='valid');
+  if (type==='invalid') rows = rows.filter(r=>r.status==='invalid');
+  const head = ['Fila', ibanCol, 'Estat', 'Detall', ...headers.filter(h=>h!==ibanCol)];
+  const lines = [head.join(';')];
+  rows.forEach(r => {
+    const line = [r.rowNum, r.iban, r.status, r.reason, ...headers.filter(h=>h!==ibanCol).map(h=>r[h]||'')];
+    lines.push(line.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';'));
+  });
+  const blob = new Blob(['\uFEFF'+lines.join('\r\n')], { type:'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `iban_${type}_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+}
+</script>
+</body>
+</html>
